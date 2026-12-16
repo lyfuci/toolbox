@@ -16,6 +16,7 @@
  *
  * Inputs are mapped by index in `inputOrder` (sourceId → -i position).
  */
+import type { AudioExportFormat } from '@/lib/media-ops'
 import {
   type Project,
   type Clip,
@@ -32,6 +33,8 @@ export type ExportOptions = {
   crf?: number
   preset?: string
   audioBitrateK?: number
+  audioFormat?: AudioExportFormat
+  audioOnly?: boolean
   /** Export only this timeline range (in/out); defaults to the whole timeline. */
   rangeStart?: number
   rangeEnd?: number
@@ -67,7 +70,7 @@ export function buildTimelineExport(
   // Collect video chains separately so we only emit the base canvas when there
   // actually are video clips (an unconnected color source makes ffmpeg fail).
   const videoChains: string[] = []
-  const videoTracks = project.tracks.filter((t) => t.kind === 'video' && !t.hidden)
+  const videoTracks = opts.audioOnly ? [] : project.tracks.filter((t) => t.kind === 'video' && !t.hidden)
   let lastVideoLabel = 'base'
   let vSeq = 0
   for (const track of videoTracks) {
@@ -174,8 +177,18 @@ export function buildTimelineExport(
       '-pix_fmt', 'yuv420p',
     )
   }
+  const resolvedAudioFmt: AudioExportFormat = hasVideo ? 'm4a' : (opts.audioFormat ?? 'm4a')
   if (hasAudio) {
-    args.push('-c:a', 'aac', '-b:a', `${opts.audioBitrateK ?? 192}k`)
+    const bitrate = `${opts.audioBitrateK ?? 192}k`
+    if (resolvedAudioFmt === 'mp3') {
+      args.push('-c:a', 'libmp3lame', '-b:a', bitrate)
+    } else if (resolvedAudioFmt === 'ogg') {
+      args.push('-c:a', 'libopus', '-b:a', bitrate)
+    } else if (resolvedAudioFmt === 'wav') {
+      args.push('-c:a', 'pcm_s16le')
+    } else {
+      args.push('-c:a', 'aac', '-b:a', bitrate)
+    }
   }
   // Bound the output: either the marked in/out range, or the whole timeline.
   const { rangeStart: rs, rangeEnd: re } = opts
@@ -185,6 +198,9 @@ export function buildTimelineExport(
   } else {
     args.push('-t', f3(Math.max(total, 0.04)))
   }
-  args.push('-movflags', '+faststart', opts.output)
+  if (hasVideo || resolvedAudioFmt === 'm4a') {
+    args.push('-movflags', '+faststart')
+  }
+  args.push(opts.output)
   return { args, filterComplex, hasAudio, hasVideo }
 }

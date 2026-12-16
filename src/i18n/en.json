@@ -82,6 +82,10 @@
       "name": "File Convert",
       "description": "PDF & file format conversion (local)"
     },
+    "image": {
+      "name": "Image",
+      "description": "Image editing & compression (local)"
+    },
     "media": {
       "name": "Media",
       "description": "Audio / video processing (local)"
@@ -1596,38 +1600,7 @@
         "importTipHint": "Import an image file as a brush tip stamp (PNG with transparency works best).",
         "importTipDone": "Brush tip imported: {{name}}"
       },
-      "toolHint": {
-        "none": "Drag layers around. Cmd/Ctrl+J = duplicate.",
-        "marquee": "Drag a rectangular selection. Shift = add, Alt = subtract.",
-        "lasso": "Drag a freeform selection. Release to close.",
-        "polyLasso": "Click each vertex; click near start to close.",
-        "wand": "Click a region; tolerance controls how loose the match is.",
-        "crop": "Drag a region, then drag handles to resize. Enter = apply.",
-        "eyedropper": "Click anywhere to set the foreground colour.",
-        "spotHeal": "Drag over blemishes to clone surrounding pixels.",
-        "stamp": "Alt-click to set source, then drag to clone.",
-        "historyBrush": "Drag to paint pixels back from the initial image.",
-        "brush": "Drag to paint. Use [ ] to change size; Brushes panel for presets.",
-        "eraser": "Drag to erase pixels (or selection mask in mask mode).",
-        "gradient": "Drag from start to end colour.",
-        "bucket": "Click to fill connected pixels within tolerance.",
-        "blur": "Drag a region; pixels inside are blurred.",
-        "dodge": "Drag to brighten. Build-up: repeat strokes.",
-        "burn": "Drag to darken. Build-up: repeat strokes.",
-        "pen": "Click to add corner anchors; click-drag for smooth curves.",
-        "arrowPath": "Direct Selection — drag path anchors to reshape.",
-        "text": "Click to add a text layer.",
-        "rect": "Drag a rectangle.",
-        "ellipse": "Drag an ellipse.",
-        "line": "Drag a line.",
-        "arrow": "Drag an arrow.",
-        "mosaic": "Drag a region; pixels are pixelated.",
-        "mask": "Drag rects to define visible regions for layers below.",
-        "zoom": "Click to zoom in 2×; Alt-click to zoom out.",
-        "hand": "Drag to pan the workspace (Space also works).",
-        "rotateView": "Click to rotate view 90°. Non-destructive.",
-        "frame": "Drag a placeholder frame (dashed)."
-      },
+      "toolHint": "Drawing: {{tool}} — drag on the canvas; click the same tool again to deselect",
       "moveToolHint": "Move (V): drag layers; Cmd/Ctrl+J duplicate; Delete remove.",
       "zoomToolHint": "Zoom (Z): click to zoom in 2×, Alt-click to zoom out. Cmd/Ctrl+wheel zooms at cursor.",
       "eyedropperHint": "Eyedropper (I): click anywhere on the canvas to set the foreground color.",
@@ -1731,7 +1704,6 @@
       "swapColors": "Swap fg/bg",
       "resetColors": "Default colors (black/white)",
       "dropImageHint": "Drop image to add as a new layer",
-      "toolHint": "Drawing: {{tool}} — drag on the canvas; click the same tool again to deselect",
       "adjust": "Adjust",
       "noLayerSelected": "No layer selected",
       "focusEnterHint": "Fullscreen — hide the toolbox chrome and give the canvas the full viewport",
@@ -2274,7 +2246,8 @@
       "exportRangeHint": "Only the marked in/out range will be exported",
       "exporting": "Exporting… {{percent}}%",
       "errNotMedia": "{{name}} is not an audio/video file.",
-      "errEmpty": "Add a clip to the timeline first."
+      "errEmpty": "Add a clip to the timeline first.",
+      "exportAudio": "Export audio"
     },
     "quick": {
       "title": "Quick tools",
@@ -2299,7 +2272,14 @@
         "mute": "Mute",
         "rotate": "Rotate / Flip",
         "frame": "Frame grab"
-      }
-    }
+      },
+      "modeVideo": "Video",
+      "modeAudio": "Audio",
+      "pickAudioFile": "Choose an audio file…",
+      "trimOriginal": "Original (-c copy)"
+    },
+    "modeVideo": "Video & Audio",
+    "modeAudio": "Audio Only",
+    "audioBitrate": "Bitrate"
   }
 }

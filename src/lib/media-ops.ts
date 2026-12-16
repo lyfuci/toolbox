@@ -22,17 +22,26 @@ import { toFFTime } from '@/lib/ffmpeg'
 // duration across ffmpeg builds; the alternative `-ss … -to …` both placed
 // before `-i` is version-dependent (some builds read `-to` as absolute, others
 // as relative to the seek point), so we avoid it.
+export const AUDIO_BITRATES = [96, 128, 192, 256] as const
+export type AudioBitrateK = (typeof AUDIO_BITRATES)[number]
+export type AudioTrimFormat = 'copy' | 'mp3' | 'm4a' | 'ogg'
+export type AudioExportFormat = 'mp3' | 'm4a' | 'ogg' | 'wav'
+
 export function buildTrimArgs(opts: {
   input: string
   output: string
   startSec: number
   endSec: number
   reencode?: boolean
+  audioCodec?: 'libmp3lame' | 'aac' | 'libopus'
+  audioBitrateK?: number
 }): string[] {
-  const { input, output, startSec, endSec, reencode } = opts
+  const { input, output, startSec, endSec, reencode, audioCodec, audioBitrateK = 192 } = opts
   const duration = Math.max(0, endSec - startSec)
   const args = ['-ss', toFFTime(startSec), '-i', input, '-t', toFFTime(duration)]
-  if (reencode) {
+  if (audioCodec) {
+    args.push('-vn', '-c:a', audioCodec, '-b:a', `${audioBitrateK}k`)
+  } else if (reencode) {
     args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-c:a', 'aac')
   } else {
     args.push('-c', 'copy')
@@ -139,13 +148,13 @@ export function buildThumbnailArgs(opts: {
 export function buildExtractAudioArgs(opts: {
   input: string
   output: string
-  codec: 'libmp3lame' | 'aac' | 'flac' | 'pcm_s16le'
+  codec: 'libmp3lame' | 'aac' | 'libopus' | 'flac' | 'pcm_s16le'
   bitrateK?: number
 }): string[] {
   const { input, output, codec, bitrateK = 192 } = opts
   const args = ['-i', input, '-vn', '-c:a', codec]
   // Lossless codecs ignore bitrate.
-  if (codec === 'libmp3lame' || codec === 'aac') args.push('-b:a', `${bitrateK}k`)
+  if (codec === 'libmp3lame' || codec === 'aac' || codec === 'libopus') args.push('-b:a', `${bitrateK}k`)
   args.push(output)
   return args
 }

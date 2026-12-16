@@ -1,13 +1,15 @@
-import { getFFmpeg, fetchFile } from '@/lib/ffmpeg'
+import { getFFmpeg, fetchFile, inferMime } from '@/lib/ffmpeg'
+import type { AudioExportFormat } from '@/lib/media-ops'
 import { buildTimelineExport } from './export-graph'
 import type { Project } from './model'
 
 export type ExportInput = { sourceId: string; file: File; hasAudio: boolean; hasVideo: boolean }
 
 /**
- * Browser export: composite the whole timeline into one MP4 via ffmpeg.wasm.
- * Uses the same pure builder validated against system ffmpeg in tests. Only the
- * sources actually referenced by a clip are written to the virtual FS.
+ * Browser export: composite the whole timeline into MP4 (or an audio file when
+ * audio-only) via ffmpeg.wasm. Uses the same pure builder validated against
+ * system ffmpeg in tests. Only the sources actually referenced by a clip are
+ * written to the virtual FS.
  */
 export async function runTimelineExport(
   project: Project,
@@ -15,12 +17,15 @@ export async function runTimelineExport(
   opts: {
     crf?: number
     preset?: string
+    audioOnly?: boolean
+    audioFormat?: AudioExportFormat
+    audioBitrateK?: number
     rangeStart?: number
     rangeEnd?: number
     onProgress?: (r: number) => void
     onLog?: (line: { type: string; message: string }) => void
   } = {},
-): Promise<Blob> {
+): Promise<{ blob: Blob; filename: string; mime: string }> {
   const used = new Set<string>()
   for (const tr of project.tracks) for (const c of tr.clips) used.add(c.sourceId)
   const inputFiles = inputs
@@ -29,11 +34,35 @@ export async function runTimelineExport(
 
   if (inputFiles.length === 0) throw new Error('emptyTimeline')
 
-  const output = 'timeline.mp4'
+  const hasVideoClip =
+    !opts.audioOnly &&
+    project.tracks.some(
+      (t) =>
+        t.kind === 'video' &&
+        !t.hidden &&
+        t.clips.some((c) => {
+          const src = inputFiles.find((f) => f.sourceId === c.sourceId)
+          return src && src.hasVideo
+        }),
+    )
+
+  const audioFormat = opts.audioFormat ?? 'm4a'
+  const output = hasVideoClip ? 'timeline.mp4' : `timeline.${audioFormat}`
+  const mime = inferMime(output)
+
   const { args } = buildTimelineExport(
     project,
     inputFiles.map((f) => ({ sourceId: f.sourceId, name: f.name, hasAudio: f.hasAudio, hasVideo: f.hasVideo })),
-    { output, crf: opts.crf, preset: opts.preset, rangeStart: opts.rangeStart, rangeEnd: opts.rangeEnd },
+    {
+      output,
+      crf: opts.crf,
+      preset: opts.preset,
+      audioOnly: opts.audioOnly,
+      audioFormat,
+      audioBitrateK: opts.audioBitrateK,
+      rangeStart: opts.rangeStart,
+      rangeEnd: opts.rangeEnd,
+    },
   )
 
   const ff = await getFFmpeg()
@@ -48,7 +77,7 @@ export async function runTimelineExport(
     if (code !== 0) throw new Error(`ffmpeg exited ${code}`)
     const data = await ff.readFile(output)
     if (typeof data === 'string') throw new Error('unexpected string output')
-    return new Blob([new Uint8Array(data)], { type: 'video/mp4' })
+    return { blob: new Blob([new Uint8Array(data)], { type: mime }), filename: output, mime }
   } finally {
     if (opts.onProgress) ff.off('progress', handleProgress)
     if (opts.onLog) ff.off('log', handleLog)

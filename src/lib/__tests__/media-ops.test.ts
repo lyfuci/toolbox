@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { inferMime } from '@/lib/ffmpeg'
 import {
   buildTrimArgs,
   buildCompressArgs,
@@ -26,6 +27,18 @@ describe('buildTrimArgs', () => {
     const a = buildTrimArgs({ input: 'in.mp4', output: 'out.mp4', startSec: 0, endSec: 2, reencode: true })
     expect(a).toContain('libx264')
     expect(a).not.toContain('copy')
+  })
+  it('transcodes audio with libmp3lame / aac / libopus and bitrate', () => {
+    const mp3 = buildTrimArgs({ input: 'in.wav', output: 'out.mp3', startSec: 1, endSec: 3, audioCodec: 'libmp3lame', audioBitrateK: 128 })
+    expect(mp3).toEqual(['-ss', '00:00:01.000', '-i', 'in.wav', '-t', '00:00:02.000', '-vn', '-c:a', 'libmp3lame', '-b:a', '128k', 'out.mp3'])
+
+    const m4a = buildTrimArgs({ input: 'in.mp3', output: 'out.m4a', startSec: 0, endSec: 2, audioCodec: 'aac', audioBitrateK: 256 })
+    expect(m4a).toContain('aac')
+    expect(m4a).toContain('256k')
+
+    const ogg = buildTrimArgs({ input: 'in.mp3', output: 'out.ogg', startSec: 0, endSec: 2, audioCodec: 'libopus', audioBitrateK: 96 })
+    expect(ogg).toContain('libopus')
+    expect(ogg).toContain('96k')
   })
 })
 
@@ -101,6 +114,10 @@ describe('buildExtractAudioArgs', () => {
     const a = buildExtractAudioArgs({ input: 'i.mp4', output: 'a.flac', codec: 'flac' })
     expect(a).not.toContain('-b:a')
   })
+  it('opus uses bitrate flag', () => {
+    const a = buildExtractAudioArgs({ input: 'i.mp4', output: 'a.ogg', codec: 'libopus', bitrateK: 128 })
+    expect(a).toEqual(['-i', 'i.mp4', '-vn', '-c:a', 'libopus', '-b:a', '128k', 'a.ogg'])
+  })
 })
 
 describe('buildLoudnormArgs', () => {
@@ -160,5 +177,16 @@ describe('concat', () => {
     expect(buildConcatCopyArgs({ listFile: 'list.txt', output: 'o.mp4' })).toEqual([
       '-f', 'concat', '-safe', '0', '-i', 'list.txt', '-c', 'copy', 'o.mp4',
     ])
+  })
+})
+
+describe('inferMime', () => {
+  it('maps m4a and opus alongside standard audio/video extensions', () => {
+    expect(inferMime('track.m4a')).toBe('audio/mp4')
+    expect(inferMime('voice.opus')).toBe('audio/opus')
+    expect(inferMime('song.mp3')).toBe('audio/mpeg')
+    expect(inferMime('clip.ogg')).toBe('audio/ogg')
+    expect(inferMime('clip.wav')).toBe('audio/wav')
+    expect(inferMime('movie.mp4')).toBe('video/mp4')
   })
 })

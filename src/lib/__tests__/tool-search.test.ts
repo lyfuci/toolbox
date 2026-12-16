@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { TOOL_ALIASES, toolSearchKeywords } from '@/lib/tool-search'
-import { tools } from '@/lib/tools'
+import { tools, toolsByCategory } from '@/lib/tools'
 import en from '@/i18n/en.json'
 import zhCN from '@/i18n/zh-CN.json'
 
@@ -164,5 +164,15 @@ describe('what a user types finds the tool they meant', () => {
     // Number Base owns 进制转换; Hex converts text to hexadecimal.
     expect(matches('number-base', '进制转换')).toBe(true)
     expect(matches('hex', '进制转换')).toBe(false)
+  })
+})
+
+describe('toolsByCategory', () => {
+  it('separates image tools into the image category away from media', () => {
+    const groups = toolsByCategory()
+    const imageGroup = groups.find((g) => g.slug === 'image')
+    const mediaGroup = groups.find((g) => g.slug === 'media')
+    expect(imageGroup?.tools.map((t) => t.slug)).toEqual(['image-editor', 'image-compress'])
+    expect(mediaGroup?.tools.map((t) => t.slug)).toEqual(['media'])
   })
 })
