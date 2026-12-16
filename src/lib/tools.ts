@@ -53,6 +53,7 @@ export const categories = [
   { slug: 'network' },
   { slug: 'hash' },
   { slug: 'file' },
+  { slug: 'image' },
   { slug: 'media' },
 ] as const
 
@@ -106,8 +107,8 @@ export const tools: Tool[] = [
   { slug: 'cidr', path: '/cidr', icon: Network, category: 'network' },
   { slug: 'pdf', path: '/pdf', icon: FileImage, category: 'file' },
   { slug: 'images-to-pdf', path: '/images-to-pdf', icon: FileOutput, category: 'file' },
-  { slug: 'image-editor', path: '/image-editor', icon: ImageIcon, category: 'media' },
-  { slug: 'image-compress', path: '/image-compress', icon: ImageDown, category: 'media' },
+  { slug: 'image-editor', path: '/image-editor', icon: ImageIcon, category: 'image' },
+  { slug: 'image-compress', path: '/image-compress', icon: ImageDown, category: 'image' },
   { slug: 'media', path: '/media', icon: Film, category: 'media' },
 ]
 
