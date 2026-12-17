@@ -168,3 +168,70 @@ describe('buildTimelineExport — fades + range (batch F)', () => {
     expect(args[args.indexOf('-t') + 1]).toBe('4.000')
   })
 })
+
+describe('buildTimelineExport — audio-only formats', () => {
+  const audioOnlyProj = baseProject([
+    { id: 'a', kind: 'audio', clips: [{ id: 'c1', sourceId: 'M', timelineStart: 0, sourceIn: 0, sourceOut: 3 }] },
+  ])
+
+  it('exports MP3 with libmp3lame and no faststart', () => {
+    const { args, hasVideo } = buildTimelineExport(
+      audioOnlyProj,
+      [{ sourceId: 'M', name: 'm.wav' }],
+      { output: 'timeline.mp3', audioFormat: 'mp3', audioBitrateK: 128 },
+    )
+    expect(hasVideo).toBe(false)
+    expect(args).toContain('libmp3lame')
+    expect(args).toContain('128k')
+    expect(args).not.toContain('-movflags')
+    expect(args[args.length - 1]).toBe('timeline.mp3')
+  })
+
+  it('exports OGG with libopus and no faststart', () => {
+    const { args } = buildTimelineExport(
+      audioOnlyProj,
+      [{ sourceId: 'M', name: 'm.wav' }],
+      { output: 'timeline.ogg', audioFormat: 'ogg', audioBitrateK: 96 },
+    )
+    expect(args).toContain('libopus')
+    expect(args).toContain('96k')
+    expect(args).not.toContain('-movflags')
+  })
+
+  it('exports WAV with pcm_s16le and omits bitrate and faststart', () => {
+    const { args } = buildTimelineExport(
+      audioOnlyProj,
+      [{ sourceId: 'M', name: 'm.mp3' }],
+      { output: 'timeline.wav', audioFormat: 'wav', audioBitrateK: 192 },
+    )
+    expect(args).toContain('pcm_s16le')
+    expect(args).not.toContain('-b:a')
+    expect(args).not.toContain('-movflags')
+  })
+
+  it('exports M4A with aac and faststart', () => {
+    const { args } = buildTimelineExport(
+      audioOnlyProj,
+      [{ sourceId: 'M', name: 'm.mp3' }],
+      { output: 'timeline.m4a', audioFormat: 'm4a', audioBitrateK: 256 },
+    )
+    expect(args).toContain('aac')
+    expect(args).toContain('256k')
+    expect(args).toContain('-movflags')
+  })
+
+  it('respects audioOnly flag even when video tracks exist', () => {
+    const mixed = baseProject([
+      { id: 'v', kind: 'video', clips: [{ id: 'c1', sourceId: 'A', timelineStart: 0, sourceIn: 0, sourceOut: 2 }] },
+    ])
+    const { args, hasVideo, hasAudio } = buildTimelineExport(
+      mixed,
+      [{ sourceId: 'A', name: 'a.mp4', hasVideo: true, hasAudio: true }],
+      { output: 'timeline.mp3', audioOnly: true, audioFormat: 'mp3', audioBitrateK: 192 },
+    )
+    expect(hasVideo).toBe(false)
+    expect(hasAudio).toBe(true)
+    expect(args).not.toContain('libx264')
+    expect(args).toContain('libmp3lame')
+  })
+})

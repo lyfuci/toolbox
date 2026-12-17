@@ -151,8 +151,10 @@ export function inferMime(filename: string): string {
     avi: 'video/x-msvideo',
     mp3: 'audio/mpeg',
     aac: 'audio/aac',
+    m4a: 'audio/mp4',
     wav: 'audio/wav',
     ogg: 'audio/ogg',
+    opus: 'audio/opus',
     flac: 'audio/flac',
     gif: 'image/gif',
   }

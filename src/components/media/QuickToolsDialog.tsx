@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import { getFFmpeg, fetchFile, inferMime, run } from '@/lib/ffmpeg'
 import {
+  AUDIO_BITRATES,
   buildTrimArgs,
   buildCompressArgs,
   buildResizeArgs,
@@ -25,6 +26,8 @@ import {
   buildConvertArgs,
   buildGifPalettePassArgs,
   buildGifRenderArgs,
+  type AudioBitrateK,
+  type AudioTrimFormat,
   type Transform,
 } from '@/lib/media-ops'
 
@@ -47,10 +50,25 @@ type Op =
   | 'rotate'
   | 'frame'
 
-const OPS: Op[] = ['trim', 'compress', 'convert', 'gif', 'audio', 'loudnorm', 'resize', 'mute', 'rotate', 'frame']
+type QuickMode = 'video' | 'audio'
 
-type AudioCodec = 'libmp3lame' | 'aac' | 'flac' | 'pcm_s16le'
-const AUDIO_EXT: Record<AudioCodec, string> = { libmp3lame: 'mp3', aac: 'aac', flac: 'flac', pcm_s16le: 'wav' }
+const VIDEO_OPS: Op[] = ['trim', 'compress', 'convert', 'gif', 'audio', 'loudnorm', 'resize', 'mute', 'rotate', 'frame']
+const AUDIO_OPS: Op[] = ['trim', 'audio', 'loudnorm']
+
+type AudioCodec = 'libmp3lame' | 'aac' | 'libopus' | 'flac' | 'pcm_s16le'
+const AUDIO_EXT: Record<AudioCodec, string> = {
+  libmp3lame: 'mp3',
+  aac: 'm4a',
+  libopus: 'ogg',
+  flac: 'flac',
+  pcm_s16le: 'wav',
+}
+
+const TRIM_AUDIO_CODEC: Record<Exclude<AudioTrimFormat, 'copy'>, { codec: 'libmp3lame' | 'aac' | 'libopus'; ext: string }> = {
+  mp3: { codec: 'libmp3lame', ext: 'mp3' },
+  m4a: { codec: 'aac', ext: 'm4a' },
+  ogg: { codec: 'libopus', ext: 'ogg' },
+}
 
 type TrimMode = 'fast' | 'precise'
 
@@ -68,6 +86,7 @@ type Status = { kind: 'idle' } | { kind: 'loading' } | { kind: 'running'; progre
 
 export function QuickToolsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const { t } = useTranslation()
+  const [mode, setMode] = useState<QuickMode>('video')
   const [file, setFile] = useState<File | null>(null)
   const [op, setOp] = useState<Op>('trim')
   const [status, setStatus] = useState<Status>({ kind: 'idle' })
@@ -78,6 +97,8 @@ export function QuickToolsDialog({ open, onOpenChange }: { open: boolean; onOpen
   const [trimStart, setTrimStart] = useState(0)
   const [trimEnd, setTrimEnd] = useState(5)
   const [trimMode, setTrimMode] = useState<TrimMode>('fast')
+  const [audioTrimFormat, setAudioTrimFormat] = useState<AudioTrimFormat>('copy')
+  const [audioBitrateK, setAudioBitrateK] = useState<AudioBitrateK>(192)
   const [crf, setCrf] = useState(28)
   const [convertTarget, setConvertTarget] = useState<'mp4' | 'webm' | 'mov' | 'mkv'>('mp4')
   const [resizeWidth, setResizeWidth] = useState(1280)
@@ -98,6 +119,14 @@ export function QuickToolsDialog({ open, onOpenChange }: { open: boolean; onOpen
     })
   }
 
+  const switchMode = (next: QuickMode) => {
+    setMode(next)
+    const allowed = next === 'audio' ? AUDIO_OPS : VIDEO_OPS
+    if (!allowed.includes(op)) setOp('trim')
+  }
+
+  const ops = mode === 'audio' ? AUDIO_OPS : VIDEO_OPS
+  const isAudioTrim = mode === 'audio' || (file !== null && !isVideoFile(file))
   const busy = status.kind !== 'idle'
 
   const runOp = async (fn: () => Promise<{ blob: Blob; filename: string }>) => {
@@ -148,9 +177,31 @@ export function QuickToolsDialog({ open, onOpenChange }: { open: boolean; onOpen
         toast.error(t('media.quick.errTrimRange'))
         return
       }
-      // Fast mode stream-copies into the original container (works for audio
-      // and video alike). Precise mode re-encodes for a frame-accurate video
-      // cut → normalize to MP4; audio always stream-copies (already accurate).
+      if (isAudioTrim) {
+        if (audioTrimFormat === 'copy') {
+          single(
+            ({ input, output }) => buildTrimArgs({ input, output, startSec: trimStart, endSec: trimEnd }),
+            getExt(file.name),
+            '_trim',
+          )
+        } else {
+          const target = TRIM_AUDIO_CODEC[audioTrimFormat]
+          single(
+            ({ input, output }) =>
+              buildTrimArgs({
+                input,
+                output,
+                startSec: trimStart,
+                endSec: trimEnd,
+                audioCodec: target.codec,
+                audioBitrateK,
+              }),
+            target.ext,
+            '_trim',
+          )
+        }
+        return
+      }
       const reencode = trimMode === 'precise' && isVideoFile(file)
       const outExt = reencode ? 'mp4' : getExt(file.name)
       single(
@@ -161,7 +212,12 @@ export function QuickToolsDialog({ open, onOpenChange }: { open: boolean; onOpen
     },
     compress: () => single(({ input, output }) => buildCompressArgs({ input, output, crf, preset: 'medium' }), 'mp4', '_compressed'),
     convert: () => single(({ input, output }) => buildConvertArgs({ input, output, target: convertTarget }), convertTarget, ''),
-    audio: () => single(({ input, output }) => buildExtractAudioArgs({ input, output, codec: audioCodec }), AUDIO_EXT[audioCodec], ''),
+    audio: () =>
+      single(
+        ({ input, output }) => buildExtractAudioArgs({ input, output, codec: audioCodec, bitrateK: audioBitrateK }),
+        AUDIO_EXT[audioCodec],
+        '',
+      ),
     loudnorm: () => single(({ input, output }) => buildLoudnormArgs({ input, output }), 'm4a', '_normalized'),
     resize: () => single(({ input, output }) => buildResizeArgs({ input, output, width: resizeWidth }), 'mp4', `_${resizeWidth}w`),
     mute: () => single(({ input, output }) => buildMuteArgs({ input, output }), 'mp4', '_muted'),
@@ -198,7 +254,17 @@ export function QuickToolsDialog({ open, onOpenChange }: { open: boolean; onOpen
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{t('media.quick.title')}</DialogTitle>
+          <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+            <DialogTitle>{t('media.quick.title')}</DialogTitle>
+            <Seg
+              value={mode}
+              onChange={switchMode}
+              options={[
+                ['video', t('media.quick.modeVideo')],
+                ['audio', t('media.quick.modeAudio')],
+              ]}
+            />
+          </div>
           <DialogDescription>{t('media.quick.description')}</DialogDescription>
         </DialogHeader>
 
@@ -209,17 +275,25 @@ export function QuickToolsDialog({ open, onOpenChange }: { open: boolean; onOpen
           className="flex items-center gap-2 rounded-md border border-dashed border-input px-3 py-2 text-sm text-muted-foreground hover:bg-accent/30"
         >
           <Upload className="h-4 w-4" />
-          {file ? <span className="font-mono text-foreground">{file.name}</span> : t('media.quick.pickFile')}
+          {file ? (
+            <span className="font-mono text-foreground">{file.name}</span>
+          ) : (
+            t(mode === 'audio' ? 'media.quick.pickAudioFile' : 'media.quick.pickFile')
+          )}
         </button>
         <input
           ref={inputRef}
           type="file"
-          accept="video/*,audio/*"
+          accept={mode === 'audio' ? 'audio/*' : 'video/*,audio/*'}
           hidden
           onChange={(e) => {
             if (e.target.files?.[0]) {
-              setFile(e.target.files[0])
+              const picked = e.target.files[0]
+              setFile(picked)
               clearResult()
+              if (!isVideoFile(picked) && mode === 'video') {
+                switchMode('audio')
+              }
             }
             e.target.value = ''
           }}
@@ -227,7 +301,7 @@ export function QuickToolsDialog({ open, onOpenChange }: { open: boolean; onOpen
 
         {/* Op selector */}
         <div className="flex flex-wrap gap-1.5">
-          {OPS.map((o) => (
+          {ops.map((o) => (
             <button
               key={o}
               type="button"
@@ -242,7 +316,7 @@ export function QuickToolsDialog({ open, onOpenChange }: { open: boolean; onOpen
         </div>
 
         {/* Per-op options */}
-        <div className="min-h-[2.25rem] text-sm">
+        <div className="min-h-[2.25rem] space-y-2 text-sm">
           {op === 'trim' && (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -267,14 +341,44 @@ export function QuickToolsDialog({ open, onOpenChange }: { open: boolean; onOpen
                   />
                 </Row>
               </div>
-              {file && isVideoFile(file) && (
-                <Row label={t('media.trimMode')}>
-                  <Seg
-                    value={trimMode}
-                    onChange={setTrimMode}
-                    options={[['fast', t('media.quick.trimFast')], ['precise', t('media.quick.trimPrecise')]]}
-                  />
-                </Row>
+              {isAudioTrim ? (
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                  <Row label={t('media.audioFormat')}>
+                    <Seg
+                      value={audioTrimFormat}
+                      onChange={setAudioTrimFormat}
+                      options={[
+                        ['copy', t('media.quick.trimOriginal')],
+                        ['mp3', 'MP3'],
+                        ['m4a', 'AAC (.m4a)'],
+                        ['ogg', 'OGG'],
+                      ]}
+                    />
+                  </Row>
+                  {audioTrimFormat !== 'copy' && (
+                    <Row label={t('media.audioBitrate')}>
+                      <Seg
+                        value={String(audioBitrateK)}
+                        onChange={(v) => setAudioBitrateK(Number(v) as AudioBitrateK)}
+                        options={AUDIO_BITRATES.map((b) => [String(b), `${b}k`] as [string, string])}
+                      />
+                    </Row>
+                  )}
+                </div>
+              ) : (
+                file &&
+                isVideoFile(file) && (
+                  <Row label={t('media.trimMode')}>
+                    <Seg
+                      value={trimMode}
+                      onChange={setTrimMode}
+                      options={[
+                        ['fast', t('media.quick.trimFast')],
+                        ['precise', t('media.quick.trimPrecise')],
+                      ]}
+                    />
+                  </Row>
+                )
               )}
               <p className="text-xs text-muted-foreground">{t('media.quick.trimHint')}</p>
             </div>
@@ -296,9 +400,30 @@ export function QuickToolsDialog({ open, onOpenChange }: { open: boolean; onOpen
             </Row>
           )}
           {op === 'audio' && (
-            <Row label={t('media.audioFormat')}>
-              <Seg value={audioCodec} onChange={(v) => setAudioCodec(v as AudioCodec)} options={[['libmp3lame', 'MP3'], ['aac', 'AAC'], ['flac', 'FLAC'], ['pcm_s16le', 'WAV']]} />
-            </Row>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <Row label={t('media.audioFormat')}>
+                <Seg
+                  value={audioCodec}
+                  onChange={(v) => setAudioCodec(v as AudioCodec)}
+                  options={[
+                    ['libmp3lame', 'MP3'],
+                    ['aac', 'AAC (.m4a)'],
+                    ['libopus', 'OGG'],
+                    ['flac', 'FLAC'],
+                    ['pcm_s16le', 'WAV'],
+                  ]}
+                />
+              </Row>
+              {(audioCodec === 'libmp3lame' || audioCodec === 'aac' || audioCodec === 'libopus') && (
+                <Row label={t('media.audioBitrate')}>
+                  <Seg
+                    value={String(audioBitrateK)}
+                    onChange={(v) => setAudioBitrateK(Number(v) as AudioBitrateK)}
+                    options={AUDIO_BITRATES.map((b) => [String(b), `${b}k`] as [string, string])}
+                  />
+                </Row>
+              )}
+            </div>
           )}
           {op === 'rotate' && (
             <Row label={t('media.transform')}>

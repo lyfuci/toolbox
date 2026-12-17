@@ -82,6 +82,10 @@
       "name": "File Convert",
       "description": "PDF 与文件格式转换（本地）"
     },
+    "image": {
+      "name": "Image",
+      "description": "图片编辑与压缩（本地）"
+    },
     "media": {
       "name": "Media",
       "description": "音视频处理（本地）"
@@ -1596,38 +1600,7 @@
         "importTipHint": "把图片文件作为笔尖印章导入（带透明通道的 PNG 效果最好）。",
         "importTipDone": "已导入笔尖：{{name}}"
       },
-      "toolHint": {
-        "none": "拖动图层。Cmd/Ctrl+J 复制图层。",
-        "marquee": "拖出矩形选区。Shift 加选，Alt 减选。",
-        "lasso": "拖出自由曲线选区，松开自动闭合。",
-        "polyLasso": "依次点击顶点，靠近起点点击闭合。",
-        "wand": "点击区域；容差越大匹配越宽松。",
-        "crop": "拖出裁剪区，再拖动手柄调整。Enter 应用。",
-        "eyedropper": "点击任意位置以设置前景色。",
-        "spotHeal": "拖动以仿制周围像素修补瑕疵。",
-        "stamp": "Alt 单击取源，然后拖动仿制。",
-        "historyBrush": "拖动以从初始图像还原像素。",
-        "brush": "拖动绘制。使用 [ ] 调整笔刷大小；画笔面板选预设。",
-        "eraser": "拖动擦除像素（或蒙版区域）。",
-        "gradient": "从起点拖到终点绘制渐变。",
-        "bucket": "点击填充连通像素（按容差）。",
-        "blur": "拖出区域；区域内像素被模糊。",
-        "dodge": "拖动提亮，多次叠加增强效果。",
-        "burn": "拖动加深，多次叠加增强效果。",
-        "pen": "点击添加角点；点击并拖动绘制平滑曲线。",
-        "arrowPath": "直接选取 —— 拖动路径锚点调整形状。",
-        "text": "点击添加文本图层。",
-        "rect": "拖出矩形。",
-        "ellipse": "拖出椭圆。",
-        "line": "拖出直线。",
-        "arrow": "拖出箭头。",
-        "mosaic": "拖出区域；区域内像素被马赛克化。",
-        "mask": "拖出矩形定义下方图层的可见区域。",
-        "zoom": "点击放大 2×；Alt 单击缩小。",
-        "hand": "拖动以平移画布（Space 也可）。",
-        "rotateView": "点击旋转视图 90°（不影响像素）。",
-        "frame": "拖出占位框（虚线显示）。"
-      },
+      "toolHint": "绘制：{{tool}} — 在画布上拖拽；再次点击同一工具可取消选择",
       "moveToolHint": "移动 (V)：拖动图层；Cmd/Ctrl+J 复制；Delete 删除。",
       "zoomToolHint": "缩放 (Z)：单击放大 2×，Alt 单击缩小。Cmd/Ctrl+滚轮在光标位置缩放。",
       "eyedropperHint": "吸管 (I)：在画布上单击以拾取前景色。",
@@ -1731,7 +1704,6 @@
       "swapColors": "切换前景/背景色",
       "resetColors": "默认色（黑/白）",
       "dropImageHint": "拖入图片以新增为图层",
-      "toolHint": "绘制：{{tool}} — 在画布上拖拽；再次点击同一工具可取消选择",
       "adjust": "调整",
       "noLayerSelected": "未选中图层",
       "focusEnterHint": "全屏 —— 隐藏工具站界面，画布占满整个视口",
@@ -2274,7 +2246,8 @@
       "exportRangeHint": "仅导出标记的入/出点区间",
       "exporting": "导出中… {{percent}}%",
       "errNotMedia": "{{name}} 不是音视频文件。",
-      "errEmpty": "请先往时间线添加一个片段。"
+      "errEmpty": "请先往时间线添加一个片段。",
+      "exportAudio": "导出音频"
     },
     "quick": {
       "title": "快速工具",
@@ -2299,7 +2272,14 @@
         "mute": "静音",
         "rotate": "旋转 / 翻转",
         "frame": "抽帧"
-      }
-    }
+      },
+      "modeVideo": "视频",
+      "modeAudio": "音频",
+      "pickAudioFile": "选择一个音频文件…",
+      "trimOriginal": "原格式 (-c copy)"
+    },
+    "modeVideo": "音视频",
+    "modeAudio": "仅音频",
+    "audioBitrate": "码率"
   }
 }

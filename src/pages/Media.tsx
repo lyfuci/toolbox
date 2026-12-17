@@ -13,7 +13,7 @@ import { DropZone } from '@/components/media/DropZone'
 import { OutputView, type OutputResult } from '@/components/media/OutputView'
 import { QuickToolsDialog } from '@/components/media/QuickToolsDialog'
 import { MediaShortcutsDialog } from '@/components/media/MediaShortcutsDialog'
-import { useTimeline } from '@/components/media/timeline/useTimeline'
+import { useTimeline, type LoadedSource } from '@/components/media/timeline/useTimeline'
 import { useTimelinePlayer } from '@/components/media/timeline/useTimelinePlayer'
 import { useMediaShortcuts } from '@/components/media/timeline/useMediaShortcuts'
 import { Timeline } from '@/components/media/timeline/Timeline'
@@ -23,6 +23,7 @@ import { getFFmpeg } from '@/lib/ffmpeg'
 import { formatTC, frameDuration } from '@/lib/timeline/timecode'
 import { clipDuration, clipEnd, clipAt } from '@/lib/timeline/model'
 import { runTimelineExport } from '@/lib/timeline/run-export'
+import { AUDIO_BITRATES, type AudioBitrateK, type AudioExportFormat } from '@/lib/media-ops'
 
 type ExportState =
   | { kind: 'idle' }
@@ -56,6 +57,9 @@ export function MediaPage() {
   const [pxPerSec, setPxPerSec] = useState(40)
   const [exp, setExp] = useState<ExportState>({ kind: 'idle' })
   const [output, setOutput] = useState<OutputResult | null>(null)
+  const [mode, setMode] = useState<'video' | 'audio'>('video')
+  const [audioFormat, setAudioFormat] = useState<AudioExportFormat>('mp3')
+  const [audioBitrateK, setAudioBitrateK] = useState<AudioBitrateK>(192)
   const [crf, setCrf] = useState(23)
   const [quickOpen, setQuickOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
@@ -94,6 +98,8 @@ export function MediaPage() {
   }, [tl.project, tl.duration])
 
   const onFiles = async (files: File[]) => {
+    const wasEmpty = sourceList.length === 0
+    const added: LoadedSource[] = []
     for (const file of files) {
       if (!file.type.startsWith('video/') && !file.type.startsWith('audio/')) {
         toast.error(t('media.timeline.errNotMedia', { name: file.name }))
@@ -102,6 +108,10 @@ export function MediaPage() {
       const src = await probeSource(file)
       tl.addSource(src)
       tl.addClipFromSource(src)
+      added.push(src)
+    }
+    if (wasEmpty && added.length > 0 && added.every((s) => !s.hasVideo)) {
+      setMode('audio')
     }
   }
 
@@ -236,19 +246,22 @@ export function MediaPage() {
     try {
       await getFFmpeg()
       setExp({ kind: 'exporting', progress: 0 })
-      const blob = await runTimelineExport(
+      const { blob, filename, mime } = await runTimelineExport(
         tl.project,
         sourceList.map((s) => ({ sourceId: s.id, file: s.file, hasAudio: s.hasAudio, hasVideo: s.hasVideo })),
         {
           crf,
           preset: 'veryfast',
+          audioOnly: mode === 'audio',
+          audioFormat,
+          audioBitrateK,
           ...(exportRange ? { rangeStart: inPoint!, rangeEnd: outPoint! } : {}),
           onProgress: (r) => setExp({ kind: 'exporting', progress: r }),
           onLog: (l) => console.info('[ffmpeg]', l.message),
         },
       )
       if (output) URL.revokeObjectURL(output.url)
-      setOutput({ url: URL.createObjectURL(blob), filename: 'timeline.mp4', mime: 'video/mp4', size: blob.size })
+      setOutput({ url: URL.createObjectURL(blob), filename, mime, size: blob.size })
       toast.success(t('media.processingDone'))
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e), { duration: 8000 })
@@ -293,7 +306,31 @@ export function MediaPage() {
           </h1>
           {!focused && <p className="mt-1 text-sm text-muted-foreground">{t('media.description')}</p>}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex rounded-md border border-input text-xs">
+            <button
+              type="button"
+              onClick={() => setMode('video')}
+              className={cn(
+                'flex items-center gap-1 rounded-l-md px-2.5 py-1.5 transition-colors',
+                mode === 'video' ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <Film className="h-3.5 w-3.5" />
+              {t('media.modeVideo')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('audio')}
+              className={cn(
+                'flex items-center gap-1 rounded-r-md px-2.5 py-1.5 transition-colors',
+                mode === 'audio' ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <Music className="h-3.5 w-3.5" />
+              {t('media.modeAudio')}
+            </button>
+          </div>
           {hasContent && (
             <div className="flex items-center">
               <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={tl.undo} disabled={!tl.canUndo} title={t('media.timeline.undo') + ' (⌘Z)'}>
@@ -377,19 +414,21 @@ export function MediaPage() {
                 focused && 'min-h-0',
               )}
             >
-              <div className={cn('flex w-full items-center justify-center', focused && 'min-h-0 flex-1')}>
-                <canvas
-                  ref={canvasRef}
-                  width={tl.project.width}
-                  height={tl.project.height}
-                  className={cn(
-                    'w-auto max-w-full rounded bg-black object-contain',
-                    focused ? 'max-h-full' : 'max-h-[360px]',
-                  )}
-                  style={{ aspectRatio: `${tl.project.width} / ${tl.project.height}` }}
-                />
-              </div>
-              <div className="mt-3 flex w-full items-center gap-2">
+              {mode === 'video' && (
+                <div className={cn('flex w-full items-center justify-center', focused && 'min-h-0 flex-1')}>
+                  <canvas
+                    ref={canvasRef}
+                    width={tl.project.width}
+                    height={tl.project.height}
+                    className={cn(
+                      'w-auto max-w-full rounded bg-black object-contain',
+                      focused ? 'max-h-full' : 'max-h-[360px]',
+                    )}
+                    style={{ aspectRatio: `${tl.project.width} / ${tl.project.height}` }}
+                  />
+                </div>
+              )}
+              <div className={cn('flex w-full items-center gap-2', mode === 'video' && 'mt-3')}>
                 <div className="flex items-center gap-0.5">
                   <Button size="icon" variant="ghost" onClick={tap(goStart)} title={t('media.transport.start')}>
                     <ChevronFirst className="h-4 w-4" />
@@ -432,9 +471,11 @@ export function MediaPage() {
                   >
                     <Brackets className="h-4 w-4" />
                   </Button>
-                  <Button size="icon" variant="ghost" onClick={snapshot} title={t('media.transport.snapshot')}>
-                    <Camera className="h-4 w-4" />
-                  </Button>
+                  {mode === 'video' && (
+                    <Button size="icon" variant="ghost" onClick={snapshot} title={t('media.transport.snapshot')}>
+                      <Camera className="h-4 w-4" />
+                    </Button>
+                  )}
                   <div className="mx-1 h-4 w-px bg-border" />
                   <Button size="icon" variant="ghost" onClick={() => zoom(-1)} title={t('media.timeline.zoomOut')}>
                     <ZoomOut className="h-4 w-4" />
@@ -642,41 +683,81 @@ export function MediaPage() {
 
           {/* Add-track + export */}
           <div className={cn('flex flex-wrap items-center gap-3', focused && 'shrink-0')}>
-            <Button size="sm" variant="outline" onClick={() => tl.addTrack('video')}>
-              <Film className="mr-1 h-4 w-4" /> {t('media.timeline.addVideoTrack')}
-            </Button>
+            {mode === 'video' && (
+              <Button size="sm" variant="outline" onClick={() => tl.addTrack('video')}>
+                <Film className="mr-1 h-4 w-4" /> {t('media.timeline.addVideoTrack')}
+              </Button>
+            )}
             <Button size="sm" variant="outline" onClick={() => tl.addTrack('audio')}>
               <Music className="mr-1 h-4 w-4" /> {t('media.timeline.addAudioTrack')}
             </Button>
-            <div className="flex items-center gap-1.5">
-              <Label className="text-xs text-muted-foreground">{t('media.timeline.ratio')}</Label>
-              <select
-                value={`${tl.project.width}x${tl.project.height}`}
-                onChange={(e) => {
-                  const [w, h] = e.target.value.split('x').map(Number)
-                  tl.setResolution(w, h)
-                }}
-                className="h-8 rounded-md border border-input bg-transparent px-2 text-xs"
-              >
-                {!RATIOS.some((r) => `${r.w}x${r.h}` === `${tl.project.width}x${tl.project.height}`) && (
-                  <option value={`${tl.project.width}x${tl.project.height}`}>
-                    {tl.project.width}×{tl.project.height}
-                  </option>
-                )}
-                {RATIOS.map((r) => (
-                  <option key={r.label} value={`${r.w}x${r.h}`}>
-                    {r.label} ({r.w}×{r.h})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="ml-auto flex items-center gap-2">
-              <Label className="text-xs text-muted-foreground">{t('media.crf')}</Label>
-              <input type="range" min={18} max={32} value={crf} onChange={(e) => setCrf(Number(e.target.value))} className="w-28 accent-primary" disabled={busy} />
-              <span className="w-6 font-mono text-xs">{crf}</span>
+            {mode === 'video' && (
+              <div className="flex items-center gap-1.5">
+                <Label className="text-xs text-muted-foreground">{t('media.timeline.ratio')}</Label>
+                <select
+                  value={`${tl.project.width}x${tl.project.height}`}
+                  onChange={(e) => {
+                    const [w, h] = e.target.value.split('x').map(Number)
+                    tl.setResolution(w, h)
+                  }}
+                  className="h-8 rounded-md border border-input bg-transparent px-2 text-xs"
+                >
+                  {!RATIOS.some((r) => `${r.w}x${r.h}` === `${tl.project.width}x${tl.project.height}`) && (
+                    <option value={`${tl.project.width}x${tl.project.height}`}>
+                      {tl.project.width}×{tl.project.height}
+                    </option>
+                  )}
+                  {RATIOS.map((r) => (
+                    <option key={r.label} value={`${r.w}x${r.h}`}>
+                      {r.label} ({r.w}×{r.h})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              {mode === 'video' ? (
+                <>
+                  <Label className="text-xs text-muted-foreground">{t('media.crf')}</Label>
+                  <input type="range" min={18} max={32} value={crf} onChange={(e) => setCrf(Number(e.target.value))} className="w-28 accent-primary" disabled={busy} />
+                  <span className="w-6 font-mono text-xs">{crf}</span>
+                </>
+              ) : (
+                <>
+                  <Label className="text-xs text-muted-foreground">{t('media.audioFormat')}</Label>
+                  <select
+                    value={audioFormat}
+                    onChange={(e) => setAudioFormat(e.target.value as AudioExportFormat)}
+                    className="h-8 rounded-md border border-input bg-transparent px-2 text-xs"
+                    disabled={busy}
+                  >
+                    <option value="mp3">MP3</option>
+                    <option value="m4a">AAC (.m4a)</option>
+                    <option value="ogg">OGG (Opus)</option>
+                    <option value="wav">WAV</option>
+                  </select>
+                  {audioFormat !== 'wav' && (
+                    <>
+                      <Label className="text-xs text-muted-foreground">{t('media.audioBitrate')}</Label>
+                      <select
+                        value={audioBitrateK}
+                        onChange={(e) => setAudioBitrateK(Number(e.target.value) as AudioBitrateK)}
+                        className="h-8 rounded-md border border-input bg-transparent px-2 text-xs"
+                        disabled={busy}
+                      >
+                        {AUDIO_BITRATES.map((b) => (
+                          <option key={b} value={b}>{b}k</option>
+                        ))}
+                      </select>
+                    </>
+                  )}
+                </>
+              )}
               <Button onClick={doExport} disabled={busy} title={exportRange ? t('media.timeline.exportRangeHint') : undefined}>
                 {busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Download className="mr-1 h-4 w-4" />}
-                {exportRange ? t('media.timeline.exportRange') : t('media.timeline.export')}
+                {exportRange
+                  ? t('media.timeline.exportRange')
+                  : t(mode === 'audio' ? 'media.timeline.exportAudio' : 'media.timeline.export')}
               </Button>
             </div>
           </div>
