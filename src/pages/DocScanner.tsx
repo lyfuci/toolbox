@@ -35,6 +35,7 @@ import {
   applyRoundedCornerMask,
   applyScanFilter,
   applyTouchupStrokes,
+  cleanBorderArtifacts,
   computeA4SheetLayout,
   computeOutputPx,
   defaultQuad,
@@ -148,6 +149,7 @@ function renderRectifiedCard(
     cornerRadiusPx: number
     edgeInsetPx: number
     filter: ScanFilterMode
+    autoCleanEdges: boolean
   },
 ): HTMLCanvasElement {
   const srcCtx = slot.sourceCanvas.getContext('2d', { willReadFrequently: true })
@@ -177,6 +179,10 @@ function renderRectifiedCard(
   }
 
   pixels = applyScanFilter(pixels, opts.width, opts.height, opts.filter)
+
+  if (opts.autoCleanEdges) {
+    pixels = cleanBorderArtifacts(pixels, opts.width, opts.height, opts.cornerRadiusPx).data
+  }
 
   if (opts.cornerRadiusPx > 0.5) {
     pixels = applyRoundedCornerMask(pixels, opts.width, opts.height, opts.cornerRadiusPx)
@@ -364,6 +370,7 @@ export function DocScannerPage() {
   const [cornerRadiusMm, setCornerRadiusMm] = useState(3.18)
   const [edgeInsetMm, setEdgeInsetMm] = useState(0.5)
   const [filterMode, setFilterMode] = useState<ScanFilterMode>('color-scan')
+  const [autoCleanEdges, setAutoCleanEdges] = useState(true)
   const [layoutMode, setLayoutMode] = useState<A4LayoutMode>('dual-vertical')
   const [showCutGuides, setShowCutGuides] = useState(true)
   const [watermarkEnabled, setWatermarkEnabled] = useState(false)
@@ -398,6 +405,7 @@ export function DocScannerPage() {
     const next = getDocPreset(id)
     setPresetId(id)
     setCornerRadiusMm(next.cornerRadiusMm)
+    setAutoCleanEdges(id === 'id-card' || id === 'driver-license')
     setLayoutMode(next.dualSided ? 'dual-vertical' : 'single-center')
     if (!next.dualSided && (slots[0] || !slots[1])) setActiveSlot(0)
   }
@@ -654,9 +662,10 @@ export function DocScannerPage() {
         cornerRadiusPx: cornerRadiusMm > 0 ? mmToPx(cornerRadiusMm, PREVIEW_DPI) : 0,
         edgeInsetPx: edgeInsetMm > 0 ? mmToPx(edgeInsetMm, PREVIEW_DPI) : 0,
         filter: filterMode,
+        autoCleanEdges,
       },
     )
-  }, [slot0Src, slot0Quad, slot0Strokes, preset, cornerRadiusMm, edgeInsetMm, filterMode])
+  }, [slot0Src, slot0Quad, slot0Strokes, preset, cornerRadiusMm, edgeInsetMm, filterMode, autoCleanEdges])
 
   const previewCard1 = useMemo(() => {
     if (!slot1Src || !slot1Quad || !slot1Strokes) return null
@@ -678,9 +687,10 @@ export function DocScannerPage() {
         cornerRadiusPx: cornerRadiusMm > 0 ? mmToPx(cornerRadiusMm, PREVIEW_DPI) : 0,
         edgeInsetPx: edgeInsetMm > 0 ? mmToPx(edgeInsetMm, PREVIEW_DPI) : 0,
         filter: filterMode,
+        autoCleanEdges,
       },
     )
-  }, [slot1Src, slot1Quad, slot1Strokes, preset, cornerRadiusMm, edgeInsetMm, filterMode])
+  }, [slot1Src, slot1Quad, slot1Strokes, preset, cornerRadiusMm, edgeInsetMm, filterMode, autoCleanEdges])
 
   const activePreviewCard = activeSlot === 0 ? previewCard0 : previewCard1
 
@@ -722,6 +732,7 @@ export function DocScannerPage() {
         cornerRadiusPx: cornerRadiusMm > 0 ? mmToPx(cornerRadiusMm, PRINT_DPI) : 0,
         edgeInsetPx: edgeInsetMm > 0 ? mmToPx(edgeInsetMm, PRINT_DPI) : 0,
         filter: filterMode,
+        autoCleanEdges,
       })
     }
     const c0 = renderSlot300(slots[0])
@@ -747,6 +758,7 @@ export function DocScannerPage() {
     cornerRadiusMm,
     edgeInsetMm,
     filterMode,
+    autoCleanEdges,
     resolvedMm,
     layoutMode,
     showCutGuides,
@@ -827,6 +839,7 @@ export function DocScannerPage() {
         cornerRadiusPx: cornerRadiusMm > 0 ? mmToPx(cornerRadiusMm, PRINT_DPI) : 0,
         edgeInsetPx: edgeInsetMm > 0 ? mmToPx(edgeInsetMm, PRINT_DPI) : 0,
         filter: filterMode,
+        autoCleanEdges,
       })
       if (watermarkEnabled && watermarkText.trim()) {
         const ctx = card.getContext('2d')
@@ -1545,8 +1558,27 @@ export function DocScannerPage() {
                 </div>
               </div>
 
-              {/* Cut guides + Watermark */}
+              {/* Auto edge cleanup + Cut guides + Watermark */}
               <div className="space-y-2.5 pt-1">
+                <div>
+                  <label className="flex cursor-pointer items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={autoCleanEdges}
+                      onChange={(e) => setAutoCleanEdges(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-foreground"
+                    />
+                    <span>{t('pages.docScanner.autoCleanEdges')}</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setEditorMode('touchup')}
+                    className="mt-1 pl-5 text-[11px] text-sky-600 hover:underline dark:text-sky-400"
+                  >
+                    {t('pages.docScanner.manualTouchupJump')}
+                  </button>
+                </div>
+
                 <label className="flex cursor-pointer items-center gap-2 text-xs">
                   <input
                     type="checkbox"

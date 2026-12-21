@@ -8,6 +8,7 @@ import {
   applyRoundedCornerMask,
   applyScanFilter,
   applyTouchupStrokes,
+  cleanBorderArtifacts,
   computeA4SheetLayout,
   computeHomography,
   computeOutputPx,
@@ -342,6 +343,74 @@ describe('hand-held corner mask, touch-up & scan filters', () => {
     expect(copy[pIdx]).toBeGreaterThanOrEqual(240)
     const textIdx = (48 * w + 31) * 4
     expect(copy[textIdx]).toBeLessThan(90)
+  })
+
+  it('automatically removes border fingertips and corner shadows while preserving red emblem and interior text', () => {
+    const w = 220, h = 140
+    // Clean bright scanned ID card paper (~244, 246, 248)
+    const card = makeSolidRGBA(w, h, 244, 246, 248)
+
+    // 1) Top-center warm thumb pinching the top edge (y = 0..16, x = 80..135)
+    for (let y = 0; y < 16; y++) {
+      for (let x = 80; x < 135; x++) {
+        if (Math.hypot((x - 107) / 28, y / 16) <= 1) {
+          const i = (y * w + x) * 4
+          card[i] = 188
+          card[i + 1] = 162
+          card[i + 2] = 148
+        }
+      }
+    }
+
+    // 2) Top-left dark corner shadow extending inside the rounded corner (x + y < 22)
+    for (let y = 0; y < 22; y++) {
+      for (let x = 0; x < 22; x++) {
+        if (x + y < 20) {
+          const i = (y * w + x) * 4
+          card[i] = 110
+          card[i + 1] = 98
+          card[i + 2] = 90
+        }
+      }
+    }
+
+    // 3) Vivid red/gold national emblem nearby (x = 24..54, y = 20..52) — MUST stay untouched!
+    for (let y = 20; y < 52; y++) {
+      for (let x = 24; x < 54; x++) {
+        const i = (y * w + x) * 4
+        card[i] = 225
+        card[i + 1] = 80
+        card[i + 2] = 40
+      }
+    }
+
+    // 4) Interior black text (x = 70..160, y = 60..72) — MUST stay untouched!
+    for (let y = 60; y < 72; y++) {
+      for (let x = 70; x < 160; x++) {
+        const i = (y * w + x) * 4
+        card[i] = 25
+        card[i + 1] = 28
+        card[i + 2] = 32
+      }
+    }
+
+    const res = cleanBorderArtifacts(card, w, h, 8)
+    expect(res.cleanedRegions).toBeGreaterThanOrEqual(2)
+
+    // Top-center thumb & top-left corner shadow should be restored to bright clean paper (>230)
+    const thumbPx = (6 * w + 107) * 4
+    expect(res.data[thumbPx]).toBeGreaterThan(230)
+    expect(res.data[thumbPx + 1]).toBeGreaterThan(230)
+    expect(res.data[thumbPx + 2]).toBeGreaterThan(230)
+
+    const cornerPx = (10 * w + 8) * 4
+    expect(res.data[cornerPx]).toBeGreaterThan(230)
+
+    // Red emblem & interior black text MUST remain completely intact
+    const emblemPx = (35 * w + 38) * 4
+    expect([res.data[emblemPx], res.data[emblemPx + 1], res.data[emblemPx + 2]]).toEqual([225, 80, 40])
+    const textPx = (65 * w + 100) * 4
+    expect([res.data[textPx], res.data[textPx + 1], res.data[textPx + 2]]).toEqual([25, 28, 32])
   })
 })
 

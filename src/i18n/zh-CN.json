@@ -2124,6 +2124,8 @@
       "layout_dual-horizontal": "左右并排",
       "layout_single-center": "单面居中",
       "layout_two-sets": "一页两套",
+      "autoCleanEdges": "自动清理边角阴影与压边手指",
+      "manualTouchupJump": "边角仍有残留？点此切到「手持边角修复」直接涂抹 →",
       "cutGuides": "显示淡灰裁切边线与角标",
       "watermarkEnable": "添加防盗用斜向水印",
       "watermarkDefault": "仅供办理业务使用，他用无效",
