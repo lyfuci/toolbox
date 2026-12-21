@@ -150,6 +150,10 @@ describe('what a user types finds the tool they meant', () => {
     ['pdf to jpg', 'pdf'],
     ['jpg to pdf', 'images-to-pdf'],
     ['合并图片', 'images-to-pdf'],
+    ['身份证', 'doc-scanner'],
+    ['扫描件', 'doc-scanner'],
+    ['id card', 'doc-scanner'],
+    ['deskew', 'doc-scanner'],
   ]
 
   it.each(CASES)('%s → %s', (query, slug) => {
