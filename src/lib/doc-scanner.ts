@@ -831,6 +831,393 @@ export function applyRoundedCornerMask(
   return out
 }
 
+// ── Automatic Hand-Held Border Shadow & Fingertip Cleanup ────────────────────
+
+export type BorderCleanupResult = {
+  data: Uint8ClampedArray
+  /** Number of distinct border-touching shadow/finger regions cleaned. */
+  cleanedRegions: number
+  /** Fraction of pixels cleaned (0..1). */
+  cleanedRatio: number
+}
+
+function isProtectedGraphicPixel(r: number, g: number, b: number): boolean {
+  // Protect vivid red/gold national emblems & official stamps (high warm chroma).
+  if (r > 135 && r - b > 58 && (r - g > 38 || (g > 110 && g - b > 52))) return true
+  // Protect vivid blue printed ID labels ("姓名 / 性别 / 公民身份号码").
+  if (b - r > 28 && b > 95) return true
+  return false
+}
+
+/**
+ * Estimate the clean card paper background RGB from the bright upper-quartile
+ * pixels inside the card's interior (avoids dark portraits/text and border shadows).
+ */
+function estimateCleanPaperRgb(
+  src: Uint8ClampedArray,
+  w: number,
+  h: number,
+): [number, number, number] {
+  const x0 = Math.floor(w * 0.12)
+  const x1 = Math.ceil(w * 0.88)
+  const y0 = Math.floor(h * 0.12)
+  const y1 = Math.ceil(h * 0.88)
+  const step = Math.max(1, Math.floor(Math.min(w, h) / 70))
+
+  const samples: Array<{ l: number; r: number; g: number; b: number }> = []
+  for (let y = y0; y < y1; y += step) {
+    for (let x = x0; x < x1; x += step) {
+      const i = (y * w + x) * 4
+      const r = src[i], g = src[i + 1], b = src[i + 2]
+      const l = r * 0.299 + g * 0.587 + b * 0.114
+      samples.push({ l, r, g, b })
+    }
+  }
+  if (!samples.length) return [244, 244, 244]
+  samples.sort((a, b) => a.l - b.l)
+  // Average the 72nd..92nd brightness percentile so we capture clean card paper
+  // without being biased by dark ink or blown-out specular highlights.
+  const lo = Math.floor(samples.length * 0.72)
+  const hi = Math.max(lo + 1, Math.floor(samples.length * 0.92))
+  let sr = 0, sg = 0, sb = 0
+  for (let k = lo; k < hi; k++) {
+    sr += samples[k].r
+    sg += samples[k].g
+    sb += samples[k].b
+  }
+  const cnt = hi - lo
+  return [sr / cnt, sg / cnt, sb / cnt]
+}
+
+/**
+ * Detect border-connected hand-held artifacts (dark corner shadows, desk bleed,
+ * and fingertips pinching card edges) while strictly preserving interior
+ * portraits, Chinese/numeric text, red/gold emblems, and blue labels.
+ */
+export function detectBorderArtifactsMask(
+  src: Uint8ClampedArray,
+  w: number,
+  h: number,
+  cornerRadiusPx = 0,
+): { mask: Uint8Array; cleanedRegions: number; bgRgb: [number, number, number] } {
+  const n = w * h
+  const emptyMask = new Uint8Array(n)
+  const bgRgb = estimateCleanPaperRgb(src, w, h)
+  if (w < 24 || h < 24 || src.length < n * 4) {
+    return { mask: emptyMask, cleanedRegions: 0, bgRgb }
+  }
+
+  const [bgR, bgG, bgB] = bgRgb
+  const bgLuma = bgR * 0.299 + bgG * 0.587 + bgB * 0.114
+  // Skip automatic border cleanup on very dark cards (e.g. black business cards)
+  // where dark border pixels are part of the card itself.
+  if (bgLuma < 145) {
+    return { mask: emptyMask, cleanedRegions: 0, bgRgb }
+  }
+
+  const shortSide = Math.min(w, h)
+  const edgeBand = Math.max(8, Math.round(shortSide * 0.15))
+  const cornerBand = Math.max(10, Math.round(shortSide * 0.19))
+  const rCorner = Math.min(Math.max(0, cornerRadiusPx), shortSide * 0.45)
+
+  // Step 1: Mark candidate anomaly pixels strictly inside the peripheral band.
+  const candidate = new Uint8Array(n)
+  const nearCornerDist = (x: number, y: number): number =>
+    Math.min(
+      Math.hypot(x, y),
+      Math.hypot(w - 1 - x, y),
+      Math.hypot(x, h - 1 - y),
+      Math.hypot(w - 1 - x, h - 1 - y),
+    )
+
+  for (let y = 0; y < h; y++) {
+    const distY = Math.min(y, h - 1 - y)
+    const rowOff = y * w
+    for (let x = 0; x < w; x++) {
+      const distX = Math.min(x, w - 1 - x)
+      const inEdge = distX < edgeBand || distY < edgeBand
+      const cDist = nearCornerDist(x, y)
+      const inCorner = cDist < cornerBand
+      if (!inEdge && !inCorner) continue
+
+      const p = (rowOff + x) * 4
+      const r = src[p], g = src[p + 1], b = src[p + 2]
+      if (isProtectedGraphicPixel(r, g, b)) continue
+
+      const luma = r * 0.299 + g * 0.587 + b * 0.114
+      const drop = bgLuma - luma
+      const colorDist = Math.hypot(r - bgR, g - bgG, b - bgB)
+
+      // 1) Dark corner shadow / clipped dark corner / desk bleed
+      const isCornerShadow = cDist < rCorner + shortSide * 0.11 && drop > 26
+      // 2) Strong dark edge intrusion (desk edge / dark finger), ignoring light grey security patterns
+      const isDarkEdge = drop > 44 && (r - b >= 8 || Math.min(distX, distY) < Math.max(4, Math.round(shortSide * 0.05)))
+      // 3) Warm skin / fingertip tone pinching an edge (even under bright lighting)
+      const isWarmFinger = r - b >= 15 && r > g + 2 && colorDist >= 22 && drop >= 12
+
+      if (isDarkEdge || isCornerShadow || isWarmFinger) {
+        candidate[rowOff + x] = 1
+      }
+    }
+  }
+
+  // Step 2: Seed BFS strictly along the outer 3px card perimeter AND along the
+  // rounded-corner arc boundary so corner shadows touching the arc are captured
+  // while disconnected interior text/portraits/emblems are unreachable.
+  const isSeedCoord = (x: number, y: number): boolean => {
+    if (x < 3 || x >= w - 3 || y < 3 || y >= h - 3) return true
+    if (rCorner > 2) {
+      const cx = x < rCorner ? rCorner : x > w - 1 - rCorner ? w - 1 - rCorner : -1
+      const cy = y < rCorner ? rCorner : y > h - 1 - rCorner ? h - 1 - rCorner : -1
+      if (cx >= 0 && cy >= 0 && Math.hypot(x - cx, y - cy) >= rCorner - 3) return true
+    }
+    return false
+  }
+
+  const visited = new Uint8Array(n)
+  const accepted = new Uint8Array(n)
+  const queue = new Int32Array(n)
+  const minBlobPx = Math.max(8, Math.round(n * 0.00018))
+  const maxBlobPx = Math.round(n * 0.095)
+  let cleanedRegions = 0
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const start = y * w + x
+      if (!candidate[start] || visited[start] || !isSeedCoord(x, y)) continue
+
+      let head = 0
+      let tail = 0
+      queue[tail++] = start
+      visited[start] = 1
+      const comp: number[] = []
+      let borderTouches = 0
+
+      while (head < tail) {
+        const cur = queue[head++]
+        comp.push(cur)
+        const cx = cur % w
+        const cy = (cur - cx) / w
+        if (isSeedCoord(cx, cy)) borderTouches++
+
+        if (cx > 0) {
+          const nb = cur - 1
+          if (candidate[nb] && !visited[nb]) { visited[nb] = 1; queue[tail++] = nb }
+        }
+        if (cx + 1 < w) {
+          const nb = cur + 1
+          if (candidate[nb] && !visited[nb]) { visited[nb] = 1; queue[tail++] = nb }
+        }
+        if (cy > 0) {
+          const nb = cur - w
+          if (candidate[nb] && !visited[nb]) { visited[nb] = 1; queue[tail++] = nb }
+        }
+        if (cy + 1 < h) {
+          const nb = cur + w
+          if (candidate[nb] && !visited[nb]) { visited[nb] = 1; queue[tail++] = nb }
+        }
+      }
+
+      if (comp.length >= minBlobPx && comp.length <= maxBlobPx && borderTouches >= 3) {
+        cleanedRegions++
+        for (let i = 0; i < comp.length; i++) accepted[comp[i]] = 1
+      }
+    }
+  }
+
+  if (cleanedRegions === 0) {
+    return { mask: emptyMask, cleanedRegions: 0, bgRgb }
+  }
+
+  // Step 3: Dilate accepted mask outward slightly (~1.4% of short side) to
+  // swallow the soft grey/brown penumbra halo surrounding fingers & dark corners,
+  // while never crossing into protected red/gold emblems or blue text.
+  const dilateR = Math.max(2, Math.min(10, Math.round(shortSide * 0.015)))
+  const dilated = new Uint8Array(accepted)
+  const r2 = dilateR * dilateR
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = y * w + x
+      if (!accepted[idx]) continue
+      // Only expand from boundary pixels of the accepted blob for O(perimeter) speed.
+      const isEdge =
+        x === 0 || x === w - 1 || y === 0 || y === h - 1 ||
+        !accepted[idx - 1] || !accepted[idx + 1] ||
+        !accepted[idx - w] || !accepted[idx + w]
+      if (!isEdge) continue
+
+      const y0 = Math.max(0, y - dilateR)
+      const y1 = Math.min(h - 1, y + dilateR)
+      const x0 = Math.max(0, x - dilateR)
+      const x1 = Math.min(w - 1, x + dilateR)
+      for (let ny = y0; ny <= y1; ny++) {
+        const dy = ny - y
+        const rowOff = ny * w
+        for (let nx = x0; nx <= x1; nx++) {
+          const dx = nx - x
+          if (dx * dx + dy * dy > r2) continue
+          const nIdx = rowOff + nx
+          if (dilated[nIdx]) continue
+          const p = nIdx * 4
+          if (isProtectedGraphicPixel(src[p], src[p + 1], src[p + 2])) continue
+          dilated[nIdx] = 1
+        }
+      }
+    }
+  }
+
+  return { mask: dilated, cleanedRegions, bgRgb }
+}
+
+/**
+ * Automatically remove hand-held border shadows and fingertips overlapping
+ * card edges/corners, then seamlessly reconstruct the cleaned paper region via
+ * clean-ring Neumann Laplace diffusion (fast <3ms, zero risk of cloning text
+ * or emblems into the margin).
+ */
+export function cleanBorderArtifacts(
+  src: Uint8ClampedArray,
+  w: number,
+  h: number,
+  cornerRadiusPx = 0,
+): BorderCleanupResult {
+  const { mask, cleanedRegions, bgRgb } = detectBorderArtifactsMask(src, w, h, cornerRadiusPx)
+  if (cleanedRegions === 0) {
+    return { data: src, cleanedRegions: 0, cleanedRatio: 0 }
+  }
+
+  const n = w * h
+  const out = new Uint8ClampedArray(src)
+  const [bgR, bgG, bgB] = bgRgb
+  const bgLuma = bgR * 0.299 + bgG * 0.587 + bgB * 0.114
+
+  // Working RGB channels initialized from source; mask pixels will be seeded
+  // from nearby clean paper boundary pixels and smoothed via Laplace diffusion.
+  const chR = new Float32Array(n)
+  const chG = new Float32Array(n)
+  const chB = new Float32Array(n)
+  const cleanFixed = new Uint8Array(n) // 1 = trusted clean paper pixel outside hole
+  const holeList: number[] = []
+
+  for (let i = 0; i < n; i++) {
+    const p = i * 4
+    const r = src[p], g = src[p + 1], b = src[p + 2]
+    chR[i] = r
+    chG[i] = g
+    chB[i] = b
+    if (mask[i]) {
+      holeList.push(i)
+    } else {
+      const luma = r * 0.299 + g * 0.587 + b * 0.114
+      if (bgLuma - luma <= 26 && !isProtectedGraphicPixel(r, g, b)) {
+        cleanFixed[i] = 1
+      }
+    }
+  }
+
+  // Multi-source BFS from trusted clean ring pixels into the hole so every hole
+  // pixel starts at its nearest clean paper tone (no dark bleed from adjacent
+  // text or emblems).
+  const seeded = new Uint8Array(n)
+  const bfsQueue = new Int32Array(n)
+  let qHead = 0
+  let qTail = 0
+
+  for (let k = 0; k < holeList.length; k++) {
+    const idx = holeList[k]
+    const x = idx % w
+    const y = (idx - x) / w
+    let sr = 0, sg = 0, sb = 0, cnt = 0
+    if (x > 0 && cleanFixed[idx - 1]) { sr += chR[idx - 1]; sg += chG[idx - 1]; sb += chB[idx - 1]; cnt++ }
+    if (x + 1 < w && cleanFixed[idx + 1]) { sr += chR[idx + 1]; sg += chG[idx + 1]; sb += chB[idx + 1]; cnt++ }
+    if (y > 0 && cleanFixed[idx - w]) { sr += chR[idx - w]; sg += chG[idx - w]; sb += chB[idx - w]; cnt++ }
+    if (y + 1 < h && cleanFixed[idx + w]) { sr += chR[idx + w]; sg += chG[idx + w]; sb += chB[idx + w]; cnt++ }
+    if (cnt > 0) {
+      chR[idx] = sr / cnt
+      chG[idx] = sg / cnt
+      chB[idx] = sb / cnt
+      seeded[idx] = 1
+      bfsQueue[qTail++] = idx
+    }
+  }
+
+  while (qHead < qTail) {
+    const cur = bfsQueue[qHead++]
+    const cx = cur % w
+    const cy = (cur - cx) / w
+    const r = chR[cur], g = chG[cur], b = chB[cur]
+    const pushIfHole = (nb: number) => {
+      if (mask[nb] && !seeded[nb]) {
+        chR[nb] = r
+        chG[nb] = g
+        chB[nb] = b
+        seeded[nb] = 1
+        bfsQueue[qTail++] = nb
+      }
+    }
+    if (cx > 0) pushIfHole(cur - 1)
+    if (cx + 1 < w) pushIfHole(cur + 1)
+    if (cy > 0) pushIfHole(cur - w)
+    if (cy + 1 < h) pushIfHole(cur + w)
+  }
+
+  // Fallback for any isolated hole pixel that had no adjacent clean neighbor.
+  for (let k = 0; k < holeList.length; k++) {
+    const idx = holeList[k]
+    if (!seeded[idx]) {
+      chR[idx] = bgR
+      chG[idx] = bgG
+      chB[idx] = bgB
+    }
+  }
+
+  // Iterative Gauss-Seidel Neumann Laplace relaxation over hole pixels only.
+  // Excludes non-clean fixed neighbors (dark text / emblems) so color never bleeds in.
+  const iters = 32
+  for (let it = 0; it < iters; it++) {
+    for (let k = 0; k < holeList.length; k++) {
+      const idx = holeList[k]
+      const x = idx % w
+      const y = (idx - x) / w
+      let sr = 0, sg = 0, sb = 0, cnt = 0
+      if (x > 0 && (mask[idx - 1] || cleanFixed[idx - 1])) {
+        sr += chR[idx - 1]; sg += chG[idx - 1]; sb += chB[idx - 1]; cnt++
+      }
+      if (x + 1 < w && (mask[idx + 1] || cleanFixed[idx + 1])) {
+        sr += chR[idx + 1]; sg += chG[idx + 1]; sb += chB[idx + 1]; cnt++
+      }
+      if (y > 0 && (mask[idx - w] || cleanFixed[idx - w])) {
+        sr += chR[idx - w]; sg += chG[idx - w]; sb += chB[idx - w]; cnt++
+      }
+      if (y + 1 < h && (mask[idx + w] || cleanFixed[idx + w])) {
+        sr += chR[idx + w]; sg += chG[idx + w]; sb += chB[idx + w]; cnt++
+      }
+      if (cnt > 0) {
+        chR[idx] = sr / cnt
+        chG[idx] = sg / cnt
+        chB[idx] = sb / cnt
+      }
+    }
+  }
+
+  // Write smoothly reconstructed pixels back to RGBA output.
+  for (let k = 0; k < holeList.length; k++) {
+    const idx = holeList[k]
+    const p = idx * 4
+    out[p] = clamp255(chR[idx])
+    out[p + 1] = clamp255(chG[idx])
+    out[p + 2] = clamp255(chB[idx])
+    out[p + 3] = 255
+  }
+
+  return {
+    data: out,
+    cleanedRegions,
+    cleanedRatio: holeList.length / n,
+  }
+}
+
 // ── Photo-to-Scan Enhancement Filters (Illumination Flattening) ──────────────
 
 export type ScanFilterMode =

@@ -77,7 +77,7 @@ export const TOOL_ALIASES: Readonly<Record<string, readonly string[]>> = {
   // file convert
   pdf: ['pdf to jpg', 'pdf to image', 'pdf to png', 'pdf2img', 'rasterize', 'pdf转图片', 'pdf转jpg', 'pdf转png', '导出图片', '光栅化'],
   'images-to-pdf': ['merge images', 'jpg to pdf', 'png to pdf', 'photo to pdf', 'img2pdf', 'scan to pdf', 'combine', '照片转pdf', '图像转pdf', '多图合成', '合并图片', '扫描件转pdf', '生成pdf'],
-  'doc-scanner': ['id card', 'idcard', 'scan', 'scanner', 'camscanner', 'perspective', 'deskew', 'rectify', 'photocopy', 'a4 print', 'passport', 'driver license', '身份证', '身份证复印件', '扫描件', '扫描体', '拍图转扫描', '透视矫正', '拉直', '证件扫描', '驾驶证', '护照', '户口本', 'a4打印', '去阴影', '防盗用水印'],
+  'doc-scanner': ['id card', 'idcard', 'scan', 'scanner', 'camscanner', 'perspective', 'deskew', 'rectify', 'photocopy', 'a4 print', 'passport', 'driver license', '身份证', '身份证复印件', '扫描件', '扫描体', '拍图转扫描', '图片修正', '透视矫正', '拉直', '证件扫描', '驾驶证', '护照', '户口本', 'a4打印', '去阴影', '去手指', '去边角阴影', '防盗用水印'],
 
   // media
   'image-editor': ['photo', 'picture', 'pic', 'img', 'ps', 'photoshop', 'gimp', 'crop', 'resize', 'rotate', 'flip', 'watermark', 'remove background', '图片', '照片', '图像', '修图', 'p图', '抠图', '裁剪', '调整大小', '旋转', '翻转', '水印', '去背景'],

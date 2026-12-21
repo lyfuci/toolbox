@@ -2124,6 +2124,8 @@
       "layout_dual-horizontal": "Side by Side",
       "layout_single-center": "Single Centered",
       "layout_two-sets": "2 Sets (4 Cards)",
+      "autoCleanEdges": "Auto-remove corner shadows & border fingertips",
+      "manualTouchupJump": "Still see a spot? Paint over it in Edge & Finger Fix →",
       "cutGuides": "Show subtle cut guides & corner ticks",
       "watermarkEnable": "Add anti-misuse diagonal watermark",
       "watermarkDefault": "For intended business use only · Invalid otherwise",
