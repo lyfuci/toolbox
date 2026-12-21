@@ -842,8 +842,9 @@ export type BorderCleanupResult = {
 }
 
 function isProtectedGraphicPixel(r: number, g: number, b: number): boolean {
-  // Protect vivid red/gold national emblems & official stamps (high warm chroma).
-  if (r > 135 && r - b > 58 && (r - g > 38 || (g > 110 && g - b > 52))) return true
+  // Protect vivid crimson/gold national emblems & official stamps (real emblem
+  // crimson has r > 180 and r - b > 100; dark brown fingers/shadows stay well below).
+  if (r > 165 && r - b > 75 && (r - g > 50 || (g > 125 && g - b > 65))) return true
   // Protect vivid blue printed ID labels ("姓名 / 性别 / 公民身份号码").
   if (b - r > 28 && b > 95) return true
   return false
@@ -917,7 +918,9 @@ export function detectBorderArtifactsMask(
 
   const shortSide = Math.min(w, h)
   const edgeBand = Math.max(8, Math.round(shortSide * 0.15))
-  const cornerBand = Math.max(10, Math.round(shortSide * 0.19))
+  const cornerBand = Math.max(10, Math.round(shortSide * 0.2))
+  const outerRim = Math.max(3, Math.round(shortSide * 0.02))
+  const protectInset = Math.max(6, Math.round(shortSide * 0.05))
   const rCorner = Math.min(Math.max(0, cornerRadiusPx), shortSide * 0.45)
 
   // Step 1: Mark candidate anomaly pixels strictly inside the peripheral band.
@@ -935,41 +938,47 @@ export function detectBorderArtifactsMask(
     const rowOff = y * w
     for (let x = 0; x < w; x++) {
       const distX = Math.min(x, w - 1 - x)
-      const inEdge = distX < edgeBand || distY < edgeBand
+      const minEdge = Math.min(distX, distY)
+      const inEdge = minEdge < edgeBand
       const cDist = nearCornerDist(x, y)
       const inCorner = cDist < cornerBand
       if (!inEdge && !inCorner) continue
 
       const p = (rowOff + x) * 4
       const r = src[p], g = src[p + 1], b = src[p + 2]
-      if (isProtectedGraphicPixel(r, g, b)) continue
+      // Real emblems & printed labels sit inward from the physical card rim;
+      // never let dark brown fingernails/bevel shadows on the outer 5% rim masquerade as emblem pixels.
+      if (minEdge >= protectInset && isProtectedGraphicPixel(r, g, b)) continue
 
       const luma = r * 0.299 + g * 0.587 + b * 0.114
       const drop = bgLuma - luma
       const colorDist = Math.hypot(r - bgR, g - bgG, b - bgB)
 
-      // 1) Dark corner shadow / clipped dark corner / desk bleed
-      const isCornerShadow = cDist < rCorner + shortSide * 0.11 && drop > 26
-      // 2) Strong dark edge intrusion (desk edge / dark finger), ignoring light grey security patterns
-      const isDarkEdge = drop > 44 && (r - b >= 8 || Math.min(distX, distY) < Math.max(4, Math.round(shortSide * 0.05)))
-      // 3) Warm skin / fingertip tone pinching an edge (even under bright lighting)
+      // 1) Thin PVC card-edge bevel / dark rim shadow right along the outer ~2% border
+      const isOuterRimShadow = minEdge < outerRim && drop > 22
+      // 2) Dark corner shadow / clipped dark corner / desk bleed around the 4 corners
+      const isCornerShadow = cDist < rCorner + shortSide * 0.12 && drop > 24
+      // 3) Strong dark edge intrusion (desk edge / dark finger), ignoring light grey security patterns
+      const isDarkEdge = drop > 44 && (r - b >= 8 || minEdge < Math.max(4, Math.round(shortSide * 0.05)))
+      // 4) Warm skin / fingertip tone pinching an edge (even under bright lighting)
       const isWarmFinger = r - b >= 15 && r > g + 2 && colorDist >= 22 && drop >= 12
 
-      if (isDarkEdge || isCornerShadow || isWarmFinger) {
+      if (isOuterRimShadow || isDarkEdge || isCornerShadow || isWarmFinger) {
         candidate[rowOff + x] = 1
       }
     }
   }
 
-  // Step 2: Seed BFS strictly along the outer 3px card perimeter AND along the
-  // rounded-corner arc boundary so corner shadows touching the arc are captured
-  // while disconnected interior text/portraits/emblems are unreachable.
+  // Step 2: Seed BFS along a resolution-proportional outer rim (~1.2% of short side)
+  // AND along the rounded-corner arc boundary so 300 DPI corner/rim shadows never
+  // escape detection while interior text/portraits/emblems stay unreachable.
+  const seedRim = Math.max(3, Math.round(shortSide * 0.012))
   const isSeedCoord = (x: number, y: number): boolean => {
-    if (x < 3 || x >= w - 3 || y < 3 || y >= h - 3) return true
+    if (x < seedRim || x >= w - seedRim || y < seedRim || y >= h - seedRim) return true
     if (rCorner > 2) {
       const cx = x < rCorner ? rCorner : x > w - 1 - rCorner ? w - 1 - rCorner : -1
       const cy = y < rCorner ? rCorner : y > h - 1 - rCorner ? h - 1 - rCorner : -1
-      if (cx >= 0 && cy >= 0 && Math.hypot(x - cx, y - cy) >= rCorner - 3) return true
+      if (cx >= 0 && cy >= 0 && Math.hypot(x - cx, y - cy) >= rCorner - seedRim) return true
     }
     return false
   }
@@ -977,7 +986,7 @@ export function detectBorderArtifactsMask(
   const visited = new Uint8Array(n)
   const accepted = new Uint8Array(n)
   const queue = new Int32Array(n)
-  const minBlobPx = Math.max(8, Math.round(n * 0.00018))
+  const minBlobPx = Math.max(6, Math.round(n * 0.00005))
   const maxBlobPx = Math.round(n * 0.095)
   let cleanedRegions = 0
 
@@ -1029,10 +1038,10 @@ export function detectBorderArtifactsMask(
     return { mask: emptyMask, cleanedRegions: 0, bgRgb }
   }
 
-  // Step 3: Dilate accepted mask outward slightly (~1.4% of short side) to
-  // swallow the soft grey/brown penumbra halo surrounding fingers & dark corners,
-  // while never crossing into protected red/gold emblems or blue text.
-  const dilateR = Math.max(2, Math.min(10, Math.round(shortSide * 0.015)))
+  // Step 3: Dilate accepted mask outward proportionally (~1.6% of short side) to
+  // swallow the soft grey/brown penumbra halo surrounding fingers & dark corners
+  // identically at preview DPI and 300 DPI export, without crossing into protected graphics.
+  const dilateR = Math.max(3, Math.round(shortSide * 0.016))
   const dilated = new Uint8Array(accepted)
   const r2 = dilateR * dilateR
 

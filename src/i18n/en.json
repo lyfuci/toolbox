@@ -2126,7 +2126,7 @@
       "layout_two-sets": "2 Sets (4 Cards)",
       "autoCleanEdges": "Auto-remove corner shadows & border fingertips",
       "manualTouchupJump": "Still see a spot? Paint over it in Edge & Finger Fix →",
-      "cutGuides": "Show subtle cut guides & corner ticks",
+      "cutGuides": "Include cut-guide dashed border & corner ticks in output",
       "watermarkEnable": "Add anti-misuse diagonal watermark",
       "watermarkDefault": "For intended business use only · Invalid otherwise",
       "watermarkPlaceholder": "Enter watermark text…",

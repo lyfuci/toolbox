@@ -412,6 +412,33 @@ describe('hand-held corner mask, touch-up & scan filters', () => {
     const textPx = (65 * w + 100) * 4
     expect([res.data[textPx], res.data[textPx + 1], res.data[textPx + 2]]).toEqual([25, 28, 32])
   })
+
+  it('cleans thin dark-brown outer-rim bevel slivers consistently at full 300 DPI resolution', () => {
+    const w = 1011, h = 638
+    const card = makeSolidRGBA(w, h, 246, 247, 248)
+    // Thin reddish-brown fingernail/rim sliver right along y = 1..6 (previously missed by fixed 3px seed / loose red guard)
+    for (let y = 1; y <= 6; y++) {
+      for (let x = 420; x <= 520; x++) {
+        const i = (y * w + x) * 4
+        card[i] = 141
+        card[i + 1] = 104
+        card[i + 2] = 95
+      }
+    }
+    // Thin dark corner bevel inside the 38px rounded corner arc (x = 18..42, y = 2..8)
+    for (let y = 2; y <= 8; y++) {
+      for (let x = 18; x <= 42; x++) {
+        const i = (y * w + x) * 4
+        card[i] = 114
+        card[i + 1] = 103
+        card[i + 2] = 99
+      }
+    }
+    const res = cleanBorderArtifacts(card, w, h, 38)
+    expect(res.cleanedRegions).toBeGreaterThanOrEqual(2)
+    expect(res.data[(3 * w + 470) * 4]).toBeGreaterThan(232)
+    expect(res.data[(5 * w + 30) * 4]).toBeGreaterThan(232)
+  })
 })
 
 describe('physical presets, 1:1 A4 layout & PDF export contract', () => {
